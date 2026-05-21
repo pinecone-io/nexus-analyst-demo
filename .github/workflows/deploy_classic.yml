@@ -1,0 +1,47 @@
+name: Deploy agent-classic
+
+on:
+  # Auto-trigger disabled until WIF (WIF_PROVIDER + WIF_SERVICE_ACCOUNT) is
+  # set up in repo secrets. Run via workflow_dispatch in the Actions UI.
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-classic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      REGION: us-central1
+      SERVICE: nexus-analyst-classic
+      DEPLOY_ENV: production
+      PINECONE_INDEX: ${{ vars.PINECONE_INDEX }}
+      PINECONE_NAMESPACE: ${{ vars.PINECONE_NAMESPACE }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy
+        run: bash infra/deploy_classic.sh
+
+      - name: Smoke test
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" \
+            --region="$REGION" --project="$GCP_PROJECT" \
+            --format='value(status.url)')
+          echo "Health check on $URL/livez"
+          curl --fail --silent --show-error "$URL/livez"
