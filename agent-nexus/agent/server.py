@@ -31,6 +31,7 @@ class QueryBody(BaseModel):
     question: str | None = None
     messages: list[dict] | None = None
     user_email: str | None = None
+    session_id: str | None = None
     # Per-request overrides; resolved server-side by the web proxy.
     nexus_context_id: str | None = None
     gcp_project: str | None = None
@@ -119,7 +120,7 @@ async def agent_stream(body: QueryBody, request: Request):
 
     def _producer() -> None:
         try:
-            for event in run_events(seed, cfg=cfg, user_email=body.user_email):
+            for event in run_events(seed, cfg=cfg, user_email=body.user_email, session_id=body.session_id):
                 queue.put_nowait(event)
         except Exception as e:
             queue.put_nowait({"type": "error", "message": f"{type(e).__name__}: {e}"})

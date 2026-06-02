@@ -31,6 +31,7 @@ class QueryBody(BaseModel):
     question: str | None = None
     messages: list[dict] | None = None
     user_email: str | None = None
+    session_id: str | None = None
     # Multi-tenant overrides — when set, replace the env defaults for this
     # request only. Forwarded by the web UI proxy from the static demo
     # registry; we never trust raw client values.
@@ -124,7 +125,7 @@ async def agent_stream(body: QueryBody, request: Request):
 
     def _producer() -> None:
         try:
-            for event in run_events(seed, cfg=cfg, user_email=body.user_email):
+            for event in run_events(seed, cfg=cfg, user_email=body.user_email, session_id=body.session_id):
                 queue.put_nowait(event)
         except Exception as e:
             queue.put_nowait({"type": "error", "message": f"{type(e).__name__}: {e}"})

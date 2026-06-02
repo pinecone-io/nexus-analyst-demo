@@ -45,12 +45,14 @@ class RunLogger:
         self,
         question: str,
         agent: str = "nexus-analyst",
+        session_id: str | None = None,
         interface: str = "cli",
         user_email: str | None = None,
     ) -> None:
         self._start_time = time.time()
         self._data = {
             "run_id": self.run_id,
+            "session_id": session_id,
             "agent": agent,
             "interface": interface,
             "environment": self.env,

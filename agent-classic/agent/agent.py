@@ -85,6 +85,7 @@ def run_events(
     seed: str | list[dict],
     cfg: Config | None = None,
     user_email: str | None = None,
+    session_id: str | None = None,
 ) -> Iterator[dict]:
     """Yield agent events as the run progresses.
 
@@ -111,14 +112,19 @@ def run_events(
     )
     question = last_user
 
-    run_id = new_run_id()
+    run_id = new_run_id("web" if session_id else "cli")
     rlog = RunLogger(run_id=run_id)
-    rlog.start(question=question, user_email=user_email)
+    rlog.start(
+        question=question,
+        session_id=session_id,
+        interface="web" if session_id else "cli",
+        user_email=user_email,
+    )
     started = time.monotonic()
 
     set_run_id(run_id)
     log(f"[run→] q={question[:120]!r}")
-    yield {"type": "run_start", "run_id": run_id, "question": question}
+    yield {"type": "run_start", "run_id": run_id, "session_id": session_id, "question": question}
     tool_calls: list[dict] = []
     context_tokens = 0
     total_input_tokens = 0
