@@ -32,6 +32,7 @@ def _req(name: str) -> str:
 
 def load() -> Config:
     return Config(
+        # /api/v0 is the full base for every Nexus call — no separate root-domain endpoint.
         nexus_api_url=os.environ.get("NEXUS_API_URL", "https://<your-nexus-host>/api/v0").rstrip("/"),
         nexus_api_key=_req("NEXUS_API_KEY"),
         nexus_context_id=_req("NEXUS_CONTEXT_ID"),

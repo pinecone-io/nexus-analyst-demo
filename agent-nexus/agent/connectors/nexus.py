@@ -1,18 +1,22 @@
-"""Nexus REST wrapper — submits queries to /knowql, returns rendered markdown context."""
+"""Nexus REST wrapper — submits queries to the unified /query API, returns rendered markdown context."""
 
 from __future__ import annotations
 
+import random
+import time
+
 import httpx
+
+# prod enforces one active query per project; a concurrent create races another
+# in-flight query and gets a 409 that clears once it finishes, so retry it.
+_CREATE_MAX_ATTEMPTS = 5
+_RETRY_BASE_S = 1.5
+_POLL_INTERVAL_S = 1.5
 
 
 class NexusClient:
     def __init__(self, base_url: str, api_key: str, context_slug: str):
         self.api_url = base_url.rstrip("/")
-        # /knowql is hosted off the root domain, not under /api/v0
-        if self.api_url.endswith("/api/v0"):
-            self.knowql_url = self.api_url[: -len("/api/v0")] + "/knowql"
-        else:
-            self.knowql_url = f"{self.api_url}/knowql"
         self.context_slug = context_slug
         self._client = httpx.Client(timeout=120)
         self._token = self._login(api_key)
@@ -22,49 +26,82 @@ class NexusClient:
         r.raise_for_status()
         return r.json()["token"]
 
-    def query(self, instruction: str, timeout_s: int = 60) -> str:
-        body = {"scope": [self.context_slug], "ask": instruction, "timeout_seconds": timeout_s}
-        headers = {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"}
-        r = self._client.post(self.knowql_url, headers=headers, json=body, timeout=timeout_s)
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"}
+
+    def _create_query(self, instruction: str) -> str:
+        body = {"ask": instruction, "scope": [self.context_slug], "background": True}
+        r = None
+        for attempt in range(_CREATE_MAX_ATTEMPTS):
+            r = self._client.post(f"{self.api_url}/query", headers=self._headers(), json=body)
+            if r.status_code != 409:
+                break
+            if attempt < _CREATE_MAX_ATTEMPTS - 1:
+                delay = _RETRY_BASE_S * (2**attempt) + random.uniform(0, _RETRY_BASE_S)
+                time.sleep(delay)
         r.raise_for_status()
-        data = r.json()
-        state = data.get("state")
-        if state != "completed":
-            if state in ("failed", "cancelled"):
+        return r.json()["id"]
+
+    def query(self, instruction: str, timeout_s: int = 180) -> str:
+        query_id = self._create_query(instruction)
+        deadline = time.monotonic() + timeout_s
+        while True:
+            r = self._client.get(f"{self.api_url}/queries/{query_id}", headers=self._headers())
+            r.raise_for_status()
+            data = r.json()
+            status = data.get("status")
+            if status == "completed":
+                return _render_output(data)
+            if status == "failed":
+                raise RuntimeError(f"Nexus query failed: {data.get('error') or 'no error message'}")
+            if time.monotonic() >= deadline:
                 raise RuntimeError(
-                    f"Nexus query {state}: {data.get('error') or 'no error message'}"
+                    f"Nexus query {query_id} timed out after {timeout_s}s (last status={status!r})"
                 )
-            raise RuntimeError(
-                f"Nexus query unexpected state {state!r}: {str(data)[:200]}"
-            )
-        return _render_output(data.get("output") or {})
+            time.sleep(_POLL_INTERVAL_S)
 
     def close(self) -> None:
         self._client.close()
 
 
-def _render_output(output: dict) -> str:
-    import json as _json
-
-    answer = output.get("answer")
-    citations = output.get("citations") or []
-    sources = output.get("sources_used") or []
-
+def _answer_text(output) -> str:
+    """Join the `output_text` parts of a completed query's `output` into one string."""
+    if isinstance(output, str):
+        return output
     parts: list[str] = []
-    if isinstance(answer, str):
-        parts.append(answer.strip())
-    elif answer is None:
-        parts.append("(no answer)")
-    else:
-        parts.append("```json\n" + _json.dumps(answer, indent=2, default=str) + "\n```")
+    for item in output or []:
+        for block in (item or {}).get("content") or []:
+            if block.get("type") == "output_text":
+                parts.append(block.get("text") or "")
+    return "".join(parts)
 
+
+def _citation_label(c) -> str:
+    if isinstance(c, str):
+        return c
+    if not isinstance(c, dict):
+        return str(c)
+    f = c.get("file") or {}
+    return (
+        c.get("source")
+        or c.get("title")
+        or c.get("name")
+        or f.get("name")
+        or f.get("path")
+        or c.get("path")
+        or c.get("id")
+        or "?"
+    )
+
+
+def _render_output(data: dict) -> str:
+    answer = _answer_text(data.get("output")).strip()
+    citations = data.get("citations") or []
+
+    parts: list[str] = [answer or "(no answer)"]
     if citations:
         parts.append("\n**Citations**")
         for i, c in enumerate(citations, 1):
-            f = (c or {}).get("file") or {}
-            name = f.get("name") or f.get("path") or "?"
-            parts.append(f"- [c{i}] {name}")
-    elif sources:
-        parts.append("\n**Sources**: " + ", ".join(sources))
+            parts.append(f"- [c{i}] {_citation_label(c)}")
 
     return "\n".join(parts)
