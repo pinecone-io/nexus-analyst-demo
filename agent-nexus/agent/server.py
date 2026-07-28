@@ -35,6 +35,9 @@ class QueryBody(BaseModel):
     # Per-request overrides; resolved server-side by the web proxy.
     nexus_context_id: str | None = None
     gcp_project: str | None = None
+    nexus_query_model: str | None = None
+    nexus_query_max_steps: int | None = None
+    nexus_query_thinking: str | None = None
 
 
 @asynccontextmanager
@@ -113,6 +116,12 @@ async def agent_stream(body: QueryBody, request: Request):
         overrides["nexus_context_id"] = body.nexus_context_id
     if body.gcp_project:
         overrides["gcp_project"] = body.gcp_project
+    if body.nexus_query_model:
+        overrides["nexus_query_model"] = body.nexus_query_model
+    if body.nexus_query_max_steps is not None:
+        overrides["nexus_query_max_steps"] = body.nexus_query_max_steps
+    if body.nexus_query_thinking:
+        overrides["nexus_query_thinking"] = body.nexus_query_thinking
     cfg = replace(base_cfg, **overrides) if overrides else base_cfg
 
     queue: asyncio.Queue = asyncio.Queue()
