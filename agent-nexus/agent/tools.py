@@ -107,10 +107,20 @@ class ToolContext:
     cfg: Config
     nexus: NexusClient
     chart_count: int = 0
+    # Shared by every nexus_query call within one user turn, distinct across
+    # turns — exempts this turn's parallel fan-out from the per-project
+    # concurrent-query cap. Set by the caller (one per run_events() call).
+    comparison_group: str | None = None
 
 
 def _tool_nexus_query(ctx: ToolContext, args: dict) -> str:
-    return ctx.nexus.query(args["question"])
+    return ctx.nexus.query(
+        args["question"],
+        model=ctx.cfg.nexus_query_model,
+        max_steps=ctx.cfg.nexus_query_max_steps,
+        thinking_level=ctx.cfg.nexus_query_thinking,
+        comparison_group=ctx.comparison_group,
+    )
 
 
 def _tool_run_sql(ctx: ToolContext, args: dict) -> str:

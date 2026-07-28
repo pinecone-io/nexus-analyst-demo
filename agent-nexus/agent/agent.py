@@ -51,9 +51,13 @@ def run_events(
     in Anthropic message format: [{"role": "user"|"assistant", "content": "..."}].
     """
     cfg = cfg or load()
+    # Minted here (not at its old spot below) so it exists before ToolContext:
+    # reused as-is for comparison_group, since it's already exactly the "one
+    # id per user turn, distinct across turns" the Nexus API wants.
+    run_id = new_run_id("web" if session_id else "cli")
     llm = LLMClient(project_id=cfg.vertex_project_id, location=cfg.vertex_location)
     nexus = NexusClient(cfg.nexus_api_url, cfg.nexus_api_key, cfg.nexus_context_id)
-    ctx = ToolContext(cfg=cfg, nexus=nexus)
+    ctx = ToolContext(cfg=cfg, nexus=nexus, comparison_group=run_id)
 
     if isinstance(seed, str):
         messages: list[dict] = [{"role": "user", "content": seed}]
@@ -70,7 +74,6 @@ def run_events(
     )
     question = last_user
 
-    run_id = new_run_id("web" if session_id else "cli")
     rlog = RunLogger(run_id=run_id)
     rlog.start(
         question=question,

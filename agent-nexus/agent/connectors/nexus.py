@@ -29,8 +29,27 @@ class NexusClient:
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"}
 
-    def _create_query(self, instruction: str) -> str:
+    def _create_query(
+        self,
+        instruction: str,
+        model: str | None = None,
+        max_steps: int | None = None,
+        thinking_level: str | None = None,
+        comparison_group: str | None = None,
+    ) -> str:
         body = {"ask": instruction, "scope": [self.context_slug], "background": True}
+        if model is not None:
+            body["model"] = model
+        if max_steps is not None:
+            body["max_steps"] = max_steps
+        if thinking_level is not None:
+            body["thinking_level"] = thinking_level
+        if comparison_group is not None:
+            # Turns sharing this string are exempt from the per-project
+            # concurrent-query cap (up to 3 parallel turns) — lets one user's
+            # fan-out of nexus_query calls run concurrently instead of
+            # serializing behind 409 retries below.
+            body["comparison_group"] = comparison_group
         r = None
         for attempt in range(_CREATE_MAX_ATTEMPTS):
             r = self._client.post(f"{self.api_url}/query", headers=self._headers(), json=body)
@@ -42,8 +61,22 @@ class NexusClient:
         r.raise_for_status()
         return r.json()["id"]
 
-    def query(self, instruction: str, timeout_s: int = 180) -> str:
-        query_id = self._create_query(instruction)
+    def query(
+        self,
+        instruction: str,
+        timeout_s: int = 180,
+        model: str | None = None,
+        max_steps: int | None = None,
+        thinking_level: str | None = None,
+        comparison_group: str | None = None,
+    ) -> str:
+        query_id = self._create_query(
+            instruction,
+            model=model,
+            max_steps=max_steps,
+            thinking_level=thinking_level,
+            comparison_group=comparison_group,
+        )
         deadline = time.monotonic() + timeout_s
         while True:
             r = self._client.get(f"{self.api_url}/queries/{query_id}", headers=self._headers())

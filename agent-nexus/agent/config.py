@@ -11,6 +11,9 @@ class Config:
     nexus_api_url: str
     nexus_api_key: str
     nexus_context_id: str
+    nexus_query_model: str
+    nexus_query_max_steps: int
+    nexus_query_thinking: str
 
     gcp_project: str
     bq_location: str
@@ -36,6 +39,12 @@ def load() -> Config:
         nexus_api_url=os.environ.get("NEXUS_API_URL", "https://<your-nexus-host>/api/v0").rstrip("/"),
         nexus_api_key=_req("NEXUS_API_KEY"),
         nexus_context_id=_req("NEXUS_CONTEXT_ID"),
+        # Omitting `model` on /query lets the API pin every tier (lite/standard/pro)
+        # to the same default concrete id — passing it explicitly is the single
+        # biggest lever on query latency and cost.
+        nexus_query_model=os.environ.get("NEXUS_QUERY_MODEL", "gemini-3.1-flash-lite"),
+        nexus_query_max_steps=int(os.environ.get("NEXUS_QUERY_MAX_STEPS", 4)),
+        nexus_query_thinking=os.environ.get("NEXUS_QUERY_THINKING", "minimal"),
         gcp_project=_req("GCP_PROJECT"),
         bq_location=os.environ.get("BQ_LOCATION", "US"),
         bq_max_bytes_billed=int(os.environ.get("BQ_MAX_BYTES_BILLED", 1073741824)),
